@@ -25,7 +25,7 @@ import net.minecraft.client.gui.screen.ingame.InventoryScreen;
 public class PlantBot {
     private static final int PLANT_PER_TICK = 4;
     private static final double REACH = 4.0;
-    private static final int SEARCH_RADIUS = 12;
+    private static final int SEARCH_RADIUS = 48;
     private final AutoFarmClient host;
     private boolean initPending = true;
     private Inv inv = Inv.FARM;
@@ -35,6 +35,8 @@ public class PlantBot {
     private int levelY = 0;
     private BlockPos target = null;
     private int ticks = 0;
+    private int limit = 200;
+    private int scanWait = 0;
     private final Avoid avoid = new Avoid();
     private final Map<BlockPos, Long> skip = new HashMap<BlockPos, Long>();
 
@@ -60,6 +62,7 @@ public class PlantBot {
             this.target = null;
             this.ticks = 0;
             this.skip.clear();
+            this.scanWait = 0;
             this.levelY = this.groundPos(mc).getY() + 1;
         }
         switch (this.inv.ordinal()) {
@@ -115,10 +118,16 @@ public class PlantBot {
             }
             return;
         }
+        if (this.scanWait > 0) {
+            --this.scanWait;
+        }
         long now = mc.world.getTime();
         this.skip.values().removeIf(t -> t < now);
         if (mc.player.isOnGround()) {
-            this.levelY = this.groundPos(mc).getY() + 1;
+            int ly = this.groundPos(mc).getY() + 1;
+            if (Math.abs(ly - this.levelY) <= 1) {
+                this.levelY = ly;
+            }
         }
         Vec3d eye = mc.player.getEyePos();
         BlockPos o = mc.player.getBlockPos();
@@ -137,13 +146,21 @@ public class PlantBot {
             mc.player.swingHand(Hand.MAIN_HAND);
         }
         if (this.target == null || this.skip.containsKey(this.target) || !this.canPlantAt(mc, this.target)) {
-            this.target = this.findSpot(mc);
+            this.target = this.scanWait > 0 ? null : this.findSpot(mc);
+            if (this.target == null && this.scanWait <= 0) {
+                this.scanWait = 10;
+            }
             this.ticks = 0;
             this.avoid.newTarget();
+            if (this.target != null) {
+                double ddx = this.target.getX() + 0.5 - mc.player.getX();
+                double ddz = this.target.getZ() + 0.5 - mc.player.getZ();
+                this.limit = 200 + (int)(Math.sqrt(ddx * ddx + ddz * ddz) * 6.0);
+            }
         }
         if (this.target == null) {
             this.stopMove(mc);
-            if (this.avoid.drive(mc, null) == Avoid.Move.DROWNING) {
+            if (this.avoid.drive(mc, null, this.levelY) == Avoid.Move.DROWNING) {
                 this.host.autoOff(mc, "Suda takıldı, bot kapandı");
                 return;
             }
@@ -159,7 +176,7 @@ public class PlantBot {
         double dz = c.z - eye.z;
         double hor = Math.sqrt(dx * dx + dz * dz);
         mc.player.setPitch((float)MathHelper.clamp(-Math.toDegrees(Math.atan2(dy, hor)), -10.0, 45.0));
-        Avoid.Move mv = this.avoid.drive(mc, c);
+        Avoid.Move mv = this.avoid.drive(mc, c, this.levelY);
         if (mv == Avoid.Move.DROWNING) {
             this.host.autoOff(mc, "Suda takıldı, bot kapandı");
             return;
@@ -169,7 +186,7 @@ public class PlantBot {
             this.target = null;
             return;
         }
-        if (++this.ticks > 200) {
+        if (++this.ticks > this.limit) {
             this.skip.put(this.target.toImmutable(), now + 600L);
             this.target = null;
         }
@@ -192,8 +209,8 @@ public class PlantBot {
         BlockPos o = mc.player.getBlockPos();
         BlockPos best = null;
         double bestD = Double.MAX_VALUE;
-        for (int dx = -12; dx <= 12; ++dx) {
-            for (int dz = -12; dz <= 12; ++dz) {
+        for (int dx = -SEARCH_RADIUS; dx <= SEARCH_RADIUS; ++dx) {
+            for (int dz = -SEARCH_RADIUS; dz <= SEARCH_RADIUS; ++dz) {
                 double d;
                 BlockPos p = new BlockPos(o.getX() + dx, this.levelY, o.getZ() + dz);
                 if (this.skip.containsKey(p) || !this.canPlantAt(mc, p) || !((d = p.getSquaredDistance(mc.player.getPos())) < bestD)) continue;
@@ -257,4 +274,3 @@ public class PlantBot {
 
     }
 }
-
