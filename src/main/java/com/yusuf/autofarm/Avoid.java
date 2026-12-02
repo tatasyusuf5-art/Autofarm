@@ -18,7 +18,8 @@ import net.minecraft.util.math.Vec3d;
 final class Avoid {
     enum Move { MOVING, HOLD, BLOCKED, DROWNING }
 
-    private static final double LOOK = 1.6;
+    private static final double LOOK = 2.4;
+    private static final double JUMP_LOOK = 4.0;
     private static final double STEP = 0.4;
     private static final double SIDE = 0.3;
     private static final int[] OFFSETS = {25, 50, 75, 100, 130, 160};
@@ -29,6 +30,8 @@ final class Avoid {
     private double bestDist = Double.MAX_VALUE;
     private int stall = 0;
     private int blocked = 0;
+    private BlockPos bankPos = null;
+    private int bankAge = 0;
 
     void reset() {
         this.side = 1;
@@ -40,10 +43,11 @@ final class Avoid {
         this.bestDist = Double.MAX_VALUE;
         this.stall = 0;
         this.blocked = 0;
+        this.bankPos = null;
     }
 
     /** to == null: hedef yok; sadece suda isek kurtar. */
-    Move drive(MinecraftClient mc, Vec3d to) {
+    Move drive(MinecraftClient mc, Vec3d to, int levelY) {
         Vec3d p = mc.player.getPos();
         float want = Float.NaN;
         double hor = 0.0;
@@ -54,7 +58,7 @@ final class Avoid {
             want = (float) (Math.toDegrees(Math.atan2(dz, dx)) - 90.0);
         }
         if (mc.player.isTouchingWater()) {
-            return this.rescue(mc, want);
+            return this.rescue(mc, want, levelY);
         }
         this.waterTicks = 0;
         if (to == null) {
@@ -78,7 +82,7 @@ final class Avoid {
         mc.player.setYaw(yaw);
         mc.options.forwardKey.setPressed(true);
         mc.options.sprintKey.setPressed(true);
-        mc.options.jumpKey.setPressed(mc.player.horizontalCollision);
+        mc.options.jumpKey.setPressed(mc.player.horizontalCollision && this.clear(mc, p, yaw, JUMP_LOOK));
         return Move.MOVING;
     }
 
@@ -147,40 +151,17 @@ final class Avoid {
 
     // ---- Sudan cikis ----
 
-    private Move rescue(MinecraftClient mc, float want) {
+    private Move rescue(MinecraftClient mc, float want, int levelY) {
         if (++this.waterTicks > 600) {
             return Move.DROWNING;
         }
-        BlockPos o = mc.player.getBlockPos();
-        Vec3d bank = null;
-        double bestAng = Double.MAX_VALUE;
-        for (int r = 1; r <= 6 && bank == null; ++r) {
-            for (int dx = -r; dx <= r; ++dx) {
-                for (int dz = -r; dz <= r; ++dz) {
-                    if (Math.max(Math.abs(dx), Math.abs(dz)) != r) {
-                        continue;
-                    }
-                    for (int dy = 1; dy >= -2; --dy) {
-                        BlockPos q = new BlockPos(o.getX() + dx, o.getY() + dy, o.getZ() + dz);
-                        if (!this.dryStand(mc, q)) {
-                            continue;
-                        }
-                        double ang = 0.0;
-                        if (!Float.isNaN(want)) {
-                            double yaw = Math.toDegrees(Math.atan2(dz, dx)) - 90.0;
-                            ang = Math.abs(MathHelper.wrapDegrees(yaw - want));
-                        }
-                        if (ang < bestAng) {
-                            bestAng = ang;
-                            bank = Vec3d.ofBottomCenter(q);
-                        }
-                        break;
-                    }
-                }
-            }
+        if (this.bankPos == null || ++this.bankAge > 20 || !this.dryStand(mc, this.bankPos)) {
+            this.bankPos = this.findBank(mc, want, levelY);
+            this.bankAge = 0;
         }
         Vec3d p = mc.player.getPos();
-        if (bank != null) {
+        if (this.bankPos != null) {
+            Vec3d bank = Vec3d.ofBottomCenter(this.bankPos);
             double dx = bank.x - p.x;
             double dz = bank.z - p.z;
             mc.player.setYaw((float) (Math.toDegrees(Math.atan2(dz, dx)) - 90.0));
@@ -192,6 +173,41 @@ final class Avoid {
         mc.options.sprintKey.setPressed(false);
         mc.options.jumpKey.setPressed(true);
         return Move.MOVING;
+    }
+
+    /** Ekin seviyesindeki (levelY) en yakin kuru zemini bulur; ust katlari/duvar tepelerini tercih etmez. */
+    private BlockPos findBank(MinecraftClient mc, float want, int levelY) {
+        BlockPos o = mc.player.getBlockPos();
+        BlockPos best = null;
+        double bestScore = Double.MAX_VALUE;
+        for (int dx = -6; dx <= 6; ++dx) {
+            for (int dz = -6; dz <= 6; ++dz) {
+                if (dx == 0 && dz == 0) {
+                    continue;
+                }
+                int r = Math.max(Math.abs(dx), Math.abs(dz));
+                for (int dy = 1; dy >= -2; --dy) {
+                    BlockPos q = new BlockPos(o.getX() + dx, o.getY() + dy, o.getZ() + dz);
+                    if (!this.dryStand(mc, q)) {
+                        continue;
+                    }
+                    double ang = 0.0;
+                    if (!Float.isNaN(want)) {
+                        double yaw = Math.toDegrees(Math.atan2(dz, dx)) - 90.0;
+                        ang = Math.abs(MathHelper.wrapDegrees(yaw - want));
+                    }
+                    double score = Math.abs(q.getY() - levelY) * 8.0 + Math.sqrt(dx * dx + dz * dz) + ang / 90.0;
+                    if (q.getY() > levelY + 1) {
+                        score += 100.0;
+                    }
+                    if (score < bestScore) {
+                        bestScore = score;
+                        best = q;
+                    }
+                }
+            }
+        }
+        return best;
     }
 
     private boolean dryStand(MinecraftClient mc, BlockPos q) {
