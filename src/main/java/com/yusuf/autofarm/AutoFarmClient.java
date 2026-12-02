@@ -53,14 +53,14 @@ import net.minecraft.world.WorldView;
 
 public class AutoFarmClient
 implements ClientModInitializer {
-    private static final int SEARCH_RADIUS = 12;
+    private static final int SEARCH_RADIUS = 48;
     private static final double WALK_STOP = 3.0;
     private static final double PLANT_STRICT = 0.3;
     private static final double PLANT_RELAXED = 0.9;
     private static final int AIM_TICKS = 1;
     private static final int TARGET_TIMEOUT = 400;
-    private static final int MAX_EXPANSIONS = 3000;
-    private static final int PATH_RANGE = 24;
+    private static final int MAX_EXPANSIONS = 15000;
+    private static final int PATH_RANGE = 56;
     private static final String[] MODE_NAMES = new String[]{"1: Kır (olgun ekinleri kırar)", "2: Ek (boş tarlaları eker)", "3: Kır + Ek (kırar ve geri eker)", "4: Kemik tozu (baktığın blok: ek + toz + kır)"};
     private static final int[][] DIRS = new int[][]{{1, 0}, {-1, 0}, {0, 1}, {0, -1}};
     private final AutoFarmConfig cfg = AutoFarmConfig.get();
@@ -95,6 +95,9 @@ implements ClientModInitializer {
     private int pbTicks = 0;
     private int pbLevelY = 0;
     private int pbWait = 0;
+    private int pbLimit = 200;
+    private int pbScanWait = 0;
+    private int scanWait = 0;
     private final Map<BlockPos, Long> pbSkip = new HashMap<BlockPos, Long>();
 
     public void onInitializeClient() {
@@ -292,7 +295,14 @@ implements ClientModInitializer {
                     this.clearTarget();
                 }
                 if (this.targetKind == null) {
-                    this.findTarget(mc, plantBlock);
+                    if (this.scanWait > 0) {
+                        --this.scanWait;
+                    } else {
+                        this.findTarget(mc, plantBlock);
+                        if (this.targetKind == null) {
+                            this.scanWait = 10;
+                        }
+                    }
                     if (this.targetKind == null) {
                         this.releaseKeys(mc);
                         return;
@@ -420,7 +430,7 @@ implements ClientModInitializer {
         double best = Double.MAX_VALUE;
         BlockPos bestPos = null;
         Kind bestKind = null;
-        for (BlockPos pos : BlockPos.iterate((BlockPos)origin.add(-12, -1, -12), (BlockPos)origin.add(12, 1, 12))) {
+        for (BlockPos pos : BlockPos.iterate((BlockPos)origin.add(-SEARCH_RADIUS, -1, -SEARCH_RADIUS), (BlockPos)origin.add(SEARCH_RADIUS, 1, SEARCH_RADIUS))) {
             double d;
             if (this.blacklist.containsKey(pos) || !this.sameLevel(mc, pos)) continue;
             BlockState s = mc.world.getBlockState(pos);
@@ -614,7 +624,7 @@ implements ClientModInitializer {
         open.add(s);
         best.put(start, s);
         int expansions = 0;
-        while (!open.isEmpty() && expansions < 3000) {
+        while (!open.isEmpty() && expansions < MAX_EXPANSIONS) {
             Node cur = open.poll();
             if (!closed.add(cur.pos)) continue;
             ++expansions;
@@ -631,7 +641,7 @@ implements ClientModInitializer {
             for (int[] d : DIRS) {
                 for (int dy = 1; dy >= 0; --dy) {
                     BlockPos n = cur.pos.add(d[0], dy, d[1]);
-                    if (closed.contains(n) || Math.abs(n.getX() - start.getX()) > 24 || Math.abs(n.getZ() - start.getZ()) > 24 || Math.abs(n.getY() - start.getY()) > 8 || !this.canMove(w, cur.pos, n, dy)) continue;
+                    if (closed.contains(n) || Math.abs(n.getX() - start.getX()) > PATH_RANGE || Math.abs(n.getZ() - start.getZ()) > PATH_RANGE || Math.abs(n.getY() - start.getY()) > 8 || !this.canMove(w, cur.pos, n, dy)) continue;
                     double cost = 1.0 + (dy > 0 ? 1.5 : 0.0) + (dy < 0 ? 1.0 : 0.0) + this.riskCost(w, n);
                     double g = cur.g + cost;
                     Node ex = (Node)best.get(n);
@@ -758,6 +768,8 @@ implements ClientModInitializer {
     private void pbReset() {
         this.pbTarget = null;
         this.pbTicks = 0;
+        this.pbScanWait = 0;
+        this.scanWait = 0;
         this.pbSkip.clear();
         this.pbLevelPending = true;
         this.pbAvoid.reset();
@@ -779,7 +791,13 @@ implements ClientModInitializer {
         long now = mc.world.getTime();
         this.pbSkip.values().removeIf(t -> t < now);
         if (mc.player.isOnGround()) {
-            this.pbLevelY = this.pbGroundPos(mc).getY() + 1;
+            int ly = this.pbGroundPos(mc).getY() + 1;
+            if (Math.abs(ly - this.pbLevelY) <= 1) {
+                this.pbLevelY = ly;
+            }
+        }
+        if (this.pbScanWait > 0) {
+            --this.pbScanWait;
         }
         Vec3d eye = mc.player.getEyePos();
         BlockPos o = mc.player.getBlockPos();
@@ -796,13 +814,21 @@ implements ClientModInitializer {
             mc.player.swingHand(Hand.MAIN_HAND);
         }
         if (this.pbTarget == null || !this.pbIsCrop(mc, this.pbTarget)) {
-            this.pbTarget = this.pbFindCrop(mc);
+            this.pbTarget = this.pbScanWait > 0 ? null : this.pbFindCrop(mc);
+            if (this.pbTarget == null && this.pbScanWait <= 0) {
+                this.pbScanWait = 10;
+            }
             this.pbTicks = 0;
             this.pbAvoid.newTarget();
+            if (this.pbTarget != null) {
+                double ddx = this.pbTarget.getX() + 0.5 - mc.player.getX();
+                double ddz = this.pbTarget.getZ() + 0.5 - mc.player.getZ();
+                this.pbLimit = 200 + (int)(Math.sqrt(ddx * ddx + ddz * ddz) * 6.0);
+            }
         }
         if (this.pbTarget == null) {
             this.pbStopMove(mc);
-            if (this.pbAvoid.drive(mc, null) == Avoid.Move.DROWNING) {
+            if (this.pbAvoid.drive(mc, null, this.pbLevelY) == Avoid.Move.DROWNING) {
                 this.autoOff(mc, "Suda takıldı, bot kapandı");
                 return;
             }
@@ -818,7 +844,7 @@ implements ClientModInitializer {
         double dz = c.z - eye.z;
         double hor = Math.sqrt(dx * dx + dz * dz);
         mc.player.setPitch((float)MathHelper.clamp(-Math.toDegrees(Math.atan2(dy, hor)), -10.0, 45.0));
-        Avoid.Move mv = this.pbAvoid.drive(mc, c);
+        Avoid.Move mv = this.pbAvoid.drive(mc, c, this.pbLevelY);
         if (mv == Avoid.Move.DROWNING) {
             this.autoOff(mc, "Suda takıldı, bot kapandı");
             return;
@@ -828,7 +854,7 @@ implements ClientModInitializer {
             this.pbTarget = null;
         }
         this.keysHeld = true;
-        if (++this.pbTicks > 200) {
+        if (++this.pbTicks > this.pbLimit) {
             this.pbSkip.put(this.pbTarget.toImmutable(), now + 600L);
             this.pbTarget = null;
         }
@@ -843,8 +869,8 @@ implements ClientModInitializer {
         BlockPos o = mc.player.getBlockPos();
         BlockPos best = null;
         double bestD = Double.MAX_VALUE;
-        for (int dx = -12; dx <= 12; ++dx) {
-            for (int dz = -12; dz <= 12; ++dz) {
+        for (int dx = -SEARCH_RADIUS; dx <= SEARCH_RADIUS; ++dx) {
+            for (int dz = -SEARCH_RADIUS; dz <= SEARCH_RADIUS; ++dz) {
                 BlockPos p = new BlockPos(o.getX() + dx, this.pbLevelY, o.getZ() + dz);
                 if (this.pbSkip.containsKey(p) || !this.pbIsCrop(mc, p)) continue;
                 double d = p.getSquaredDistance((Position)mc.player.getPos());
@@ -891,4 +917,3 @@ implements ClientModInitializer {
         }
     }
 }
-
