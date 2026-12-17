@@ -28,7 +28,7 @@ import net.minecraft.util.math.Vec3d;
  * Katlar ters renkli: kat k icin kaktus parity = (ilkKat + k) & 1.
  */
 final class CactusBuild {
-    private static final int PER_TICK = 2;
+    private int tickNo = 0;
     private static final double REACH = 4.0;
     private static final Direction[] FACES = {Direction.DOWN, Direction.NORTH, Direction.SOUTH, Direction.EAST, Direction.WEST, Direction.UP};
 
@@ -48,6 +48,16 @@ final class CactusBuild {
     private final Map<BlockPos, Long> cool = new HashMap<BlockPos, Long>();
     private final Set<BlockPos> skipped = new HashSet<BlockPos>();
 
+    /** Hiz ayari (1-15): kac tickte bir yerlestirme turu yapilir. */
+    private static int interval(int speed) {
+        return speed >= 10 ? 1 : (speed >= 6 ? 2 : (speed >= 3 ? 4 : 8));
+    }
+
+    /** Hiz ayari (1-15): bir turda en fazla kac blok yerlestirilir. */
+    private static int perTick(int speed) {
+        return speed >= 14 ? 2 : 1;
+    }
+
     CactusBuild(AutoFarmClient host) {
         this.host = host;
     }
@@ -58,6 +68,7 @@ final class CactusBuild {
 
     void tick(MinecraftClient mc) {
         this.host.markKeys();
+        ++this.tickNo;
         if (this.init && !this.start(mc)) {
             return;
         }
@@ -98,7 +109,9 @@ final class CactusBuild {
         double hx = near.getX() + 0.5 - pp.x;
         double hz = near.getZ() + 0.5 - pp.z;
         double hd = Math.sqrt(hx * hx + hz * hz);
-        if (hd > 0.7) {
+        int speed = AutoFarmConfig.get().speed;
+        boolean moveNow = speed >= 8 || this.tickNo % 2 == 0;
+        if (hd > 0.7 && moveNow) {
             mc.player.setYaw((float)(Math.toDegrees(Math.atan2(hz, hx)) - 90.0));
             mc.options.forwardKey.setPressed(true);
             mc.options.sprintKey.setPressed(false);
@@ -111,12 +124,16 @@ final class CactusBuild {
         if (!this.ensureHand(mc, need)) {
             return;
         }
-        // Yerlestir
+        // Yerlestir (hiz ayarina gore)
+        if (this.tickNo % interval(speed) != 0) {
+            return;
+        }
+        int maxPlace = perTick(speed);
         long now = mc.world.getTime();
         Vec3d eye = mc.player.getEyePos();
         int placed = 0;
         for (BlockPos c : work) {
-            if (placed >= PER_TICK) {
+            if (placed >= maxPlace) {
                 break;
             }
             Long cd = this.cool.get(c);
