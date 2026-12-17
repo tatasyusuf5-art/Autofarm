@@ -61,7 +61,7 @@ implements ClientModInitializer {
     private static final int TARGET_TIMEOUT = 400;
     private static final int MAX_EXPANSIONS = 15000;
     private static final int PATH_RANGE = 56;
-    private static final String[] MODE_NAMES = new String[]{"1: Kır (olgun ekinleri kırar)", "2: Ek (boş tarlaları eker)", "3: Kır + Ek (kırar ve geri eker)", "4: Kemik tozu (baktığın blok: ek + toz + kır)"};
+    private static final String[] MODE_NAMES = new String[]{"1: Kır (olgun ekinleri kırar)", "2: Ek (boş tarlaları eker)", "3: Kır + Ek (kırar ve geri eker)", "4: Kemik tozu (baktığın blok: ek + toz + kır)", "5: Kaktüs inşa (chunk, zemin kumuna bak)"};
     private static final int[][] DIRS = new int[][]{{1, 0}, {-1, 0}, {0, 1}, {0, -1}};
     private final AutoFarmConfig cfg = AutoFarmConfig.get();
     private boolean enabled = false;
@@ -86,6 +86,7 @@ implements ClientModInitializer {
     private final Set<Integer> ignoredItems = new HashSet<Integer>();
     private final PlantBot plantBot = new PlantBot(this);
     private final Macro macro = new Macro(this);
+    private final CactusBuild cactus = new CactusBuild(this);
     private boolean prevH = false;
 
     // PatatesBot hasat sistemi (Mod 1: Kır) için durum
@@ -175,6 +176,7 @@ implements ClientModInitializer {
         this.ignoredItems.clear();
         this.pbReset();
         this.plantBot.reset();
+        this.cactus.reset();
         this.releaseKeys(mc);
     }
 
@@ -248,6 +250,10 @@ implements ClientModInitializer {
                 }
                 if (this.tickCounter % 1200 == 0) {
                     this.ignoredItems.clear();
+                }
+                if (this.cfg.mode == 4) {
+                    this.cactus.tick(mc);
+                    return;
                 }
                 if (this.cfg.mode == 3) {
                     this.releaseKeys(mc);
@@ -609,6 +615,7 @@ implements ClientModInitializer {
         if (this.keysHeld) {
             this.setKeys(mc, false, false, false, false, false);
             mc.options.sprintKey.setPressed(false);
+            mc.options.sneakKey.setPressed(false);
         }
     }
 

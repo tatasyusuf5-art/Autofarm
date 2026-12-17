@@ -10,7 +10,7 @@ import net.minecraft.util.Formatting;
 
 public class AutoFarmScreen
 extends Screen {
-    private static final String[] MODE_NAMES = new String[]{"Mod 1: Kır", "Mod 2: Ek", "Mod 3: Kır + Ek", "Mod 4: Kemik tozu"};
+    private static final String[] MODE_NAMES = new String[]{"Mod 1: Kır", "Mod 2: Ek", "Mod 3: Kır + Ek", "Mod 4: Kemik tozu", "Mod 5: Kaktüs inşa"};
     private final AutoFarmClient farm;
     private int titleY = 10;
 
@@ -26,7 +26,7 @@ extends Screen {
         int half = 98;
         int left = this.width / 2 - bw / 2;
         int right = left + bw - half;
-        int rows = 8;
+        int rows = 9;
         int y = Math.max(24, this.height / 2 - rows * gap / 2);
         this.titleY = y - 14;
         this.addDrawableChild(ButtonWidget.builder(Text.literal(MODE_NAMES[cfg.mode]), b -> {
@@ -58,6 +58,14 @@ extends Screen {
             b.setMessage(this.startText());
         }).dimensions(left, y += 3 * gap, half, 20).build());
         this.addDrawableChild(ButtonWidget.builder(Text.literal("Kapat"), b -> this.close()).dimensions(right, y, half, 20).build());
+        this.addDrawableChild(ButtonWidget.builder(Text.literal("Kaktüs kat: " + cfg.cactusFloors), b -> {
+            cfg.cactusFloors = cfg.cactusFloors % 30 + 1;
+            b.setMessage(Text.literal("Kaktüs kat: " + cfg.cactusFloors));
+        }).dimensions(left, y + 2 * gap, half, 20).build());
+        this.addDrawableChild(ButtonWidget.builder(Text.literal(cfg.cactusFirst == 0 ? "1. kat: x+z çift" : "1. kat: x+z tek"), b -> {
+            cfg.cactusFirst = 1 - cfg.cactusFirst;
+            b.setMessage(Text.literal(cfg.cactusFirst == 0 ? "1. kat: x+z çift" : "1. kat: x+z tek"));
+        }).dimensions(right, y + 2 * gap, half, 20).build());
         this.addDrawableChild(ButtonWidget.builder(Text.literal("Makrolar..."), b -> MinecraftClient.getInstance().setScreen(new AutoFarmMacroScreen(this.farm, 0))).dimensions(left, y + gap, bw, 20).build());
     }
 

@@ -17,6 +17,8 @@ public class AutoFarmConfig {
     public int speed = 5;
     public boolean requireHoe = false;
     public boolean requireFortune = false;
+    public int cactusFloors = 3;
+    public int cactusFirst = 0;
     public final boolean[] crops = new boolean[]{true, true, true, true, true};
     private static final String[][] MACRO_DEFAULTS = new String[][]{
         {"m1c1", "/çiftçi"}, {"m1s1", "5"}, {"m1s2", "2"}, {"m1c2", "/order"}, {"m1s3", "1"},
@@ -76,9 +78,11 @@ public class AutoFarmConfig {
             try (InputStream in = Files.newInputStream(f, new OpenOption[0]);){
                 Properties p = new Properties();
                 p.load(in);
-                this.mode = AutoFarmConfig.clamp(AutoFarmConfig.parse(p.getProperty("mode"), this.mode), 0, 3);
+                this.mode = AutoFarmConfig.clamp(AutoFarmConfig.parse(p.getProperty("mode"), this.mode), 0, 4);
                 this.speed = AutoFarmConfig.clamp(AutoFarmConfig.parse(p.getProperty("speed"), this.speed), 1, 15);
                 this.requireHoe = Boolean.parseBoolean(p.getProperty("requireHoe", String.valueOf(this.requireHoe)));
+                this.cactusFloors = AutoFarmConfig.clamp(AutoFarmConfig.parse(p.getProperty("cactusFloors"), this.cactusFloors), 1, 30);
+                this.cactusFirst = AutoFarmConfig.clamp(AutoFarmConfig.parse(p.getProperty("cactusFirst"), this.cactusFirst), 0, 1);
                 this.requireFortune = Boolean.parseBoolean(p.getProperty("requireFortune", String.valueOf(this.requireFortune)));
                 for (Crop c : Crop.values()) {
                     this.crops[c.ordinal()] = Boolean.parseBoolean(p.getProperty("crop." + c.name(), String.valueOf(this.crops[c.ordinal()])));
@@ -108,6 +112,8 @@ public class AutoFarmConfig {
         p.setProperty("mode", String.valueOf(this.mode));
         p.setProperty("speed", String.valueOf(this.speed));
         p.setProperty("requireHoe", String.valueOf(this.requireHoe));
+        p.setProperty("cactusFloors", String.valueOf(this.cactusFloors));
+        p.setProperty("cactusFirst", String.valueOf(this.cactusFirst));
         p.setProperty("requireFortune", String.valueOf(this.requireFortune));
         for (Crop c : Crop.values()) {
             p.setProperty("crop." + c.name(), String.valueOf(this.crops[c.ordinal()]));
