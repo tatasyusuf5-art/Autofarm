@@ -55,7 +55,7 @@ final class CactusBuild {
 
     /** Hiz ayari (1-15): bir turda en fazla kac blok yerlestirilir. */
     private static int perTick(int speed) {
-        return speed >= 14 ? 2 : 1;
+        return 1;
     }
 
     CactusBuild(AutoFarmClient host) {
@@ -75,12 +75,18 @@ final class CactusBuild {
         if (this.swapCool > 0) {
             --this.swapCool;
         }
-        // Ucus
+        // Ucus: bot ucusu kendisi acmaz, sen acarsin
         PlayerAbilities ab = mc.player.getAbilities();
-        if (!ab.flying && --this.flyWait <= 0) {
-            ab.flying = true;
-            mc.player.sendAbilitiesUpdate();
-            this.flyWait = 10;
+        if (!ab.flying) {
+            mc.options.forwardKey.setPressed(false);
+            mc.options.sprintKey.setPressed(false);
+            mc.options.jumpKey.setPressed(false);
+            mc.options.sneakKey.setPressed(false);
+            if (--this.flyWait <= 0) {
+                this.host.say(mc, "Uçuşu aç (çift zıpla), sonra devam eder");
+                this.flyWait = 40;
+            }
+            return;
         }
         // Siradaki isi bul
         List<BlockPos> work = null;
@@ -103,8 +109,8 @@ final class CactusBuild {
         // Hareket: ince ayar yukseklik + en yakin hucreye yaklas
         double hoverFeet = this.baseY + 2.25 + 2.0 * this.floor + (this.pass == 2 ? 1.0 : 0.0);
         double dy = hoverFeet - pp.y;
-        mc.options.jumpKey.setPressed(dy > 0.15);
-        mc.options.sneakKey.setPressed(dy < -0.15);
+        mc.options.jumpKey.setPressed(dy > 0.3);
+        mc.options.sneakKey.setPressed(dy < -0.3);
         BlockPos near = work.get(0);
         double hx = near.getX() + 0.5 - pp.x;
         double hz = near.getZ() + 0.5 - pp.z;
@@ -144,6 +150,13 @@ final class CactusBuild {
             if (hit == null || eye.distanceTo(hit.getPos()) > REACH) {
                 continue;
             }
+            // Once gercekten o noktaya bak (kamera hedefe donsun), sonra yerlestir
+            Vec3d hv = hit.getPos();
+            double ax = hv.x - eye.x;
+            double ay = hv.y - eye.y;
+            double az = hv.z - eye.z;
+            mc.player.setYaw((float)(Math.toDegrees(Math.atan2(az, ax)) - 90.0));
+            mc.player.setPitch((float)Math.max(-90.0, Math.min(90.0, -Math.toDegrees(Math.atan2(ay, Math.sqrt(ax * ax + az * az))))));
             mc.interactionManager.interactBlock(mc.player, net.minecraft.util.Hand.MAIN_HAND, hit);
             this.cool.put(c.toImmutable(), now + 6L);
             int t = this.tries.merge(c.toImmutable(), 1, Integer::sum);
