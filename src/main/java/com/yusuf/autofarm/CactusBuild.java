@@ -44,6 +44,7 @@ final class CactusBuild {
     private int swapCool = 0;
     private int msgWait = 0;
     private int flyWait = 0;
+    private BlockPos aimed = null;
     private final Map<BlockPos, Integer> tries = new HashMap<BlockPos, Integer>();
     private final Map<BlockPos, Long> cool = new HashMap<BlockPos, Long>();
     private final Set<BlockPos> skipped = new HashSet<BlockPos>();
@@ -134,39 +135,52 @@ final class CactusBuild {
         if (this.tickNo % interval(speed) != 0) {
             return;
         }
-        int maxPlace = perTick(speed);
         long now = mc.world.getTime();
         Vec3d eye = mc.player.getEyePos();
-        int placed = 0;
-        for (BlockPos c : work) {
-            if (placed >= maxPlace) {
-                break;
+        boolean did = false;
+        // 1) Bir onceki turda baktigimiz hucreye yerlestir (kamera donusu sunucuya gitmis olur)
+        if (this.aimed != null) {
+            BlockPos c = this.aimed;
+            this.aimed = null;
+            if (work.contains(c)) {
+                BlockHitResult hit = this.support(mc, c, this.tries.getOrDefault(c, 0));
+                if (hit != null && eye.distanceTo(hit.getPos()) <= REACH) {
+                    mc.interactionManager.interactBlock(mc.player, net.minecraft.util.Hand.MAIN_HAND, hit);
+                    BlockPos ci = c.toImmutable();
+                    this.cool.put(ci, now + 6L);
+                    int t = this.tries.merge(ci, 1, Integer::sum);
+                    if (t >= 8) {
+                        this.skipped.add(ci);
+                        mc.player.sendMessage(net.minecraft.text.Text.literal("[AutoFarm] Yerleştirilemedi, atlandı: " + ci.getX() + " " + ci.getY() + " " + ci.getZ() + " | tıklanan: " + net.minecraft.registry.Registries.BLOCK.getId(mc.world.getBlockState(hit.getBlockPos()).getBlock()).toString()), false);
+                    }
+                    did = true;
+                }
             }
+        }
+        if (did) {
+            mc.player.swingHand(net.minecraft.util.Hand.MAIN_HAND);
+        }
+        // 2) Siradaki hucreye bak (bu tur donus yapilir, sonraki turda yerlestirilir)
+        for (BlockPos c : work) {
             Long cd = this.cool.get(c);
-            if (cd != null && cd > now) {
+            if (cd != null && cd > now || this.skipped.contains(c)) {
                 continue;
             }
-            BlockHitResult hit = this.support(mc, c);
+            BlockHitResult hit = this.support(mc, c, this.tries.getOrDefault(c, 0));
             if (hit == null || eye.distanceTo(hit.getPos()) > REACH) {
                 continue;
             }
-            // Once gercekten o noktaya bak (kamera hedefe donsun), sonra yerlestir
             Vec3d hv = hit.getPos();
             double ax = hv.x - eye.x;
             double ay = hv.y - eye.y;
             double az = hv.z - eye.z;
-            mc.player.setYaw((float)(Math.toDegrees(Math.atan2(az, ax)) - 90.0));
-            mc.player.setPitch((float)Math.max(-90.0, Math.min(90.0, -Math.toDegrees(Math.atan2(ay, Math.sqrt(ax * ax + az * az))))));
-            mc.interactionManager.interactBlock(mc.player, net.minecraft.util.Hand.MAIN_HAND, hit);
-            this.cool.put(c.toImmutable(), now + 6L);
-            int t = this.tries.merge(c.toImmutable(), 1, Integer::sum);
-            if (t > 8) {
-                this.skipped.add(c.toImmutable());
+            double h = Math.sqrt(ax * ax + az * az);
+            if (h > 0.5) {
+                mc.player.setYaw((float)(Math.toDegrees(Math.atan2(az, ax)) - 90.0));
             }
-            ++placed;
-        }
-        if (placed > 0) {
-            mc.player.swingHand(net.minecraft.util.Hand.MAIN_HAND);
+            mc.player.setPitch((float)Math.max(-90.0, Math.min(90.0, -Math.toDegrees(Math.atan2(ay, h)))));
+            this.aimed = c.toImmutable();
+            break;
         }
         if (--this.msgWait <= 0) {
             this.host.say(mc, "Kaktüs inşa: kat " + (this.floor + 1) + "/" + this.floors + " | " + (this.pass == 0 ? "kaktüs" : (this.pass == 1 ? "ip" : "kum")) + " | kalan " + work.size());
@@ -199,6 +213,7 @@ final class CactusBuild {
         this.tries.clear();
         this.cool.clear();
         this.skipped.clear();
+        this.aimed = null;
         this.init = false;
         this.host.say(mc, "Kaktüs inşa başladı: chunk " + (this.x0 >> 4) + "," + (this.z0 >> 4) + ", " + this.floors + " kat");
         return true;
@@ -233,7 +248,8 @@ final class CactusBuild {
         return out;
     }
 
-    private BlockHitResult support(MinecraftClient mc, BlockPos c) {
+    private BlockHitResult support(MinecraftClient mc, BlockPos c, int attempt) {
+        List<BlockHitResult> opts = new ArrayList<BlockHitResult>();
         for (Direction d : FACES) {
             BlockPos n = c.add(d.getOffsetX(), d.getOffsetY(), d.getOffsetZ());
             BlockState s = mc.world.getBlockState(n);
@@ -242,9 +258,9 @@ final class CactusBuild {
             }
             Direction side = d.getOpposite();
             Vec3d hp = Vec3d.ofCenter(n).add(side.getOffsetX() * 0.5, side.getOffsetY() * 0.5, side.getOffsetZ() * 0.5);
-            return new BlockHitResult(hp, side, n, false);
+            opts.add(new BlockHitResult(hp, side, n, false));
         }
-        return null;
+        return opts.isEmpty() ? null : opts.get(attempt % opts.size());
     }
 
     private boolean ensureHand(MinecraftClient mc, Item it) {
