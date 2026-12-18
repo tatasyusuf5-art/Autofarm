@@ -26,7 +26,7 @@ extends Screen {
         int half = 98;
         int left = this.width / 2 - bw / 2;
         int right = left + bw - half;
-        int rows = 9;
+        int rows = 10;
         int y = Math.max(24, this.height / 2 - rows * gap / 2);
         this.titleY = y - 14;
         this.addDrawableChild(ButtonWidget.builder(Text.literal(MODE_NAMES[cfg.mode]), b -> {
@@ -66,7 +66,16 @@ extends Screen {
             cfg.cactusFirst = 1 - cfg.cactusFirst;
             b.setMessage(Text.literal(cfg.cactusFirst == 0 ? "1. kat: x+z çift" : "1. kat: x+z tek"));
         }).dimensions(right, y + 2 * gap, half, 20).build());
+        this.addDrawableChild(ButtonWidget.builder(AutoFarmScreen.turnText(cfg.cactusTurn), b -> {
+            cfg.cactusTurn = (cfg.cactusTurn + 1) % 5;
+            b.setMessage(AutoFarmScreen.turnText(cfg.cactusTurn));
+        }).dimensions(left, y + 3 * gap, bw, 20).build());
         this.addDrawableChild(ButtonWidget.builder(Text.literal("Makrolar..."), b -> MinecraftClient.getInstance().setScreen(new AutoFarmMacroScreen(this.farm, 0))).dimensions(left, y + gap, bw, 20).build());
+    }
+
+    private static Text turnText(int level) {
+        String[] names = new String[]{"Anında (sert)", "Hızlı", "Orta", "Yavaş", "Çok yavaş"};
+        return Text.literal("Kaktüs dönüşü: " + names[Math.max(0, Math.min(4, level))]);
     }
 
     private Text startText() {
@@ -106,4 +115,3 @@ extends Screen {
         }
     }
 }
-
