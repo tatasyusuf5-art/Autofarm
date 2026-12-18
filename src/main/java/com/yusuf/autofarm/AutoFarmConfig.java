@@ -19,6 +19,7 @@ public class AutoFarmConfig {
     public boolean requireFortune = false;
     public int cactusFloors = 3;
     public int cactusFirst = 0;
+    public int cactusTurn = 2;
     public final boolean[] crops = new boolean[]{true, true, true, true, true};
     private static final String[][] MACRO_DEFAULTS = new String[][]{
         {"m1c1", "/çiftçi"}, {"m1s1", "5"}, {"m1s2", "2"}, {"m1c2", "/order"}, {"m1s3", "1"},
@@ -83,6 +84,7 @@ public class AutoFarmConfig {
                 this.requireHoe = Boolean.parseBoolean(p.getProperty("requireHoe", String.valueOf(this.requireHoe)));
                 this.cactusFloors = AutoFarmConfig.clamp(AutoFarmConfig.parse(p.getProperty("cactusFloors"), this.cactusFloors), 1, 30);
                 this.cactusFirst = AutoFarmConfig.clamp(AutoFarmConfig.parse(p.getProperty("cactusFirst"), this.cactusFirst), 0, 1);
+                this.cactusTurn = AutoFarmConfig.clamp(AutoFarmConfig.parse(p.getProperty("cactusTurn"), this.cactusTurn), 0, 4);
                 this.requireFortune = Boolean.parseBoolean(p.getProperty("requireFortune", String.valueOf(this.requireFortune)));
                 for (Crop c : Crop.values()) {
                     this.crops[c.ordinal()] = Boolean.parseBoolean(p.getProperty("crop." + c.name(), String.valueOf(this.crops[c.ordinal()])));
@@ -114,6 +116,7 @@ public class AutoFarmConfig {
         p.setProperty("requireHoe", String.valueOf(this.requireHoe));
         p.setProperty("cactusFloors", String.valueOf(this.cactusFloors));
         p.setProperty("cactusFirst", String.valueOf(this.cactusFirst));
+        p.setProperty("cactusTurn", String.valueOf(this.cactusTurn));
         p.setProperty("requireFortune", String.valueOf(this.requireFortune));
         for (Crop c : Crop.values()) {
             p.setProperty("crop." + c.name(), String.valueOf(this.crops[c.ordinal()]));
